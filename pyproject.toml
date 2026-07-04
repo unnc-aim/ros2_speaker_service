@@ -14,10 +14,10 @@ dependencies = [
     "pyttsx3",
 ]
 
-[project.scripts]
-# Lets `pip install .` create a `speaker_service_node` command. The ROS/colcon
-# entry point is generated separately by CMakeLists.txt.
-speaker_service_node = "speaker_service.main:main"
+# The `speaker_service_node` entry point is the standalone script src/main.py,
+# installed by CMakeLists.txt for `ros2 run ros2_speaker_service
+# speaker_service_node`. It lives outside the package on purpose, so there is no
+# pip [project.scripts] entry here.
 
 [tool.setuptools]
 package-dir = { "" = "src" }

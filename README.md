@@ -12,13 +12,13 @@ ros2_speaker_service/                 # ament_cmake ROS package
 ├── package.xml / CMakeLists.txt      # build: rosidl srv + ament_cmake_python
 ├── pyproject.toml                    # Python project metadata + deps (pyttsx3)
 ├── srv/Speaker.srv                   # custom service interface
+├── src/main.py                       # entry-point script (rclpy init/spin/shutdown)
 └── src/speaker_service/              # the node (importable Python module)
     ├── __init__.py
     ├── audio.py                      # tone synthesis + WAV cache (ToneBank)
     ├── player.py                     # paplay/aplay playback + system volume
     ├── tts.py                        # pyttsx3 wrapper (TtsEngine)
-    ├── node.py                       # SpeakerServiceNode (service + worker)
-    └── main.py                       # entry point (rclpy init/spin/shutdown)
+    └── node.py                       # SpeakerServiceNode (service + worker)
 ```
 
 The Python module is named `speaker_service` — distinct from the ROS package name

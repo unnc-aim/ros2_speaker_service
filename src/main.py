@@ -1,8 +1,15 @@
-"""Entry point for the speaker service node."""
+#!/usr/bin/env python3
+"""Entry point for the speaker service node.
+
+Lives outside the ``speaker_service`` package on purpose: the package is a pure
+library, and this thin script wires it up to rclpy. CMakeLists.txt installs it as
+the ``speaker_service_node`` executable so it runs via
+``ros2 run ros2_speaker_service speaker_service_node``.
+"""
 
 import rclpy
 
-from .node import SpeakerServiceNode
+from speaker_service.node import SpeakerServiceNode
 
 
 def main(args=None):

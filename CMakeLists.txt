@@ -19,17 +19,11 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 # clash with the rosidl-generated `ros2_speaker_service` srv package.
 ament_python_install_package(speaker_service PACKAGE_DIR src/speaker_service)
 
-# Generate a thin console entry point so the node runs via
-# `ros2 run ros2_speaker_service speaker_service_node`.
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/speaker_service_node"
-"#!/usr/bin/env python3
-from speaker_service.main import main
-
-if __name__ == '__main__':
-    main()
-")
-install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/speaker_service_node"
+# Install the entry-point script (kept outside the package, under src/) as the
+# `speaker_service_node` executable for `ros2 run ros2_speaker_service ...`.
+install(PROGRAMS src/main.py
   DESTINATION lib/${PROJECT_NAME}
+  RENAME speaker_service_node
 )
 
 ament_export_dependencies(rosidl_default_runtime)
