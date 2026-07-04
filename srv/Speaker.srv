@@ -1,0 +1,23 @@
+# Speaker service: play beeps, timed rings, continuous ringing, or TTS speech.
+# A STOP request interrupts whatever is currently playing.
+
+# --- Sound modes ---
+uint8 BEEP = 0        # single short beep
+uint8 SHORT = 1       # 0.2s on + pause, repeated
+uint8 MEDIUM = 2      # 0.5s on + pause, repeated
+uint8 LONG = 3        # 1.5s on + pause, repeated
+uint8 CONTINUOUS = 4  # ring until STOP
+uint8 VOICE = 5       # speak English text via TTS
+uint8 STOP = 6        # stop all current sound immediately
+
+# --- Request ---
+uint8 mode
+uint16 repeat 1         # repeat count (default 1; ignored for CONTINUOUS/STOP)
+float64 pause_time 0.3  # silence between repeats, seconds (default 0.3)
+string text ""          # text to speak (VOICE only)
+uint16 volume 100       # volume percent (default 100 = clean max; >100 boosts)
+
+---
+# --- Response ---
+bool success
+string message

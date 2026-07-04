@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ros2_speaker_service"
+version = "0.0.1"
+description = "ROS2 service that plays beeps, timed rings, continuous ringing, and English TTS speech."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "trent" }]
+dependencies = [
+    "pyttsx3",
+]
+
+[project.scripts]
+# Lets `pip install .` create a `speaker_service_node` command. The ROS/colcon
+# entry point is generated separately by CMakeLists.txt.
+speaker_service_node = "speaker_service.main:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# NOTE: ROS-side dependencies (rclpy, rosidl runtime, the generated srv) are
+# declared in package.xml and resolved by colcon, not by pip. This pyproject is
+# for the Python module metadata and the pyttsx3 dependency.
