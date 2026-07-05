@@ -5,9 +5,9 @@ SUDO ?= sudo
 SCRIPT ?= ros2-systemd-manager
 CONFIG ?=
 WORKSPACE_KEY ?=
-UNITS := ros2-speaker.service
+UNITS := ros2-foxglove-bridge.service ros2-speaker.service
 # Guard-aware subsets (explicit_start / explicit_stop excluded unless ALL=1).
-START_UNITS := ros2-speaker.service
+START_UNITS := ros2-foxglove-bridge.service ros2-speaker.service
 STOP_UNITS := ros2-speaker.service
 RESTART_UNITS := ros2-speaker.service
 GENERATED_MK := $(lastword $(MAKEFILE_LIST))
@@ -20,7 +20,7 @@ EFFECTIVE_CONFIG := $(if $(strip $(CONFIG)),$(CONFIG),$(firstword $(wildcard ./r
 # set on the command line, e.g. `make start ALL=1` or `make apply-global FORCE=1`.
 GLOBAL_UNITS = $(shell $(EFFECTIVE_SCRIPT) list --global)
 
-.PHONY: help upgrade ensure-config install apply uninstall start stop restart status status-long enable disable logs logs-recent update makefile list start-global stop-global restart-global status-global status-global-long enable-global disable-global logs-global logs-recent-global install-global apply-global uninstall-global update-global list-global start-ros2-speaker stop-ros2-speaker restart-ros2-speaker status-ros2-speaker status-ros2-speaker-long enable-ros2-speaker disable-ros2-speaker logs-ros2-speaker logs-ros2-speaker-recent
+.PHONY: help upgrade ensure-config install apply uninstall start stop restart status status-long enable disable logs logs-recent update makefile list start-global stop-global restart-global status-global status-global-long enable-global disable-global logs-global logs-recent-global install-global apply-global uninstall-global update-global list-global start-ros2-foxglove-bridge stop-ros2-foxglove-bridge restart-ros2-foxglove-bridge status-ros2-foxglove-bridge status-ros2-foxglove-bridge-long enable-ros2-foxglove-bridge disable-ros2-foxglove-bridge logs-ros2-foxglove-bridge logs-ros2-foxglove-bridge-recent start-ros2-speaker stop-ros2-speaker restart-ros2-speaker status-ros2-speaker status-ros2-speaker-long enable-ros2-speaker disable-ros2-speaker logs-ros2-speaker logs-ros2-speaker-recent
 
 help:
 	@echo "Targets:"
@@ -153,6 +153,34 @@ update-global:
 
 list-global:
 	$(EFFECTIVE_SCRIPT) list --global
+
+
+start-ros2-foxglove-bridge:
+	$(SUDO) systemctl start "ros2-foxglove-bridge.service"
+
+stop-ros2-foxglove-bridge:
+	$(SUDO) systemctl stop "ros2-foxglove-bridge.service"
+
+restart-ros2-foxglove-bridge:
+	$(SUDO) systemctl restart "ros2-foxglove-bridge.service"
+
+status-ros2-foxglove-bridge:
+	$(SUDO) systemctl status "ros2-foxglove-bridge.service"
+
+status-ros2-foxglove-bridge-long:
+	$(SUDO) systemctl status "ros2-foxglove-bridge.service" --no-pager -l -n 100
+
+enable-ros2-foxglove-bridge:
+	$(SUDO) systemctl enable "ros2-foxglove-bridge.service"
+
+disable-ros2-foxglove-bridge:
+	$(SUDO) systemctl disable "ros2-foxglove-bridge.service"
+
+logs-ros2-foxglove-bridge:
+	$(SUDO) journalctl -u "ros2-foxglove-bridge.service" -n 100 -f
+
+logs-ros2-foxglove-bridge-recent:
+	$(SUDO) journalctl -u "ros2-foxglove-bridge.service" -n 200 --no-pager
 
 
 start-ros2-speaker:

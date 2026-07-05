@@ -1,7 +1,8 @@
 """The speaker service ROS node: service callback + background playback worker.
 
-Publishes a latched /speaker/status topic (ros2_speaker_service/msg/SpeakerStatus)
-that reports whether sound is currently playing and what is being played.
+Publishes /speaker/status (ros2_speaker_service/msg/SpeakerStatus) continuously:
+on every state change AND on a periodic heartbeat timer (default 2 Hz, set via
+the `status_rate` parameter), so subscribers always see fresh data.
 """
 
 import queue
@@ -21,6 +22,9 @@ from .tts import TtsEngine
 # Queue sentinels for the worker thread.
 _STOP_SENTINEL = 'STOP'        # signals a STOP (resets the worker between jobs)
 _SHUTDOWN_SENTINEL = None      # tells the worker to exit
+
+# Default rate (Hz) at which /speaker/status is republished as a heartbeat.
+DEFAULT_STATUS_RATE = 2.0
 
 # Map each ring mode to a tone key (VOICE and STOP are handled separately).
 _MODE_KEYS = {
@@ -45,8 +49,9 @@ _PLAY_MODES = set(_MODE_KEYS) | {Speaker.Request.VOICE}
 class SpeakerServiceNode(Node):
     """Advertises /speaker/play and plays sound on a background worker thread.
 
-    Also publishes a latched /speaker/status topic so subscribers can read the
-    current state (playing vs idle) and what is being played.
+    Publishes a latched /speaker/status topic — both on state changes and on a
+    periodic heartbeat — so subscribers can read the current state (playing vs
+    idle) and what is being played.
     """
 
     def __init__(self):
@@ -56,7 +61,7 @@ class SpeakerServiceNode(Node):
         self._srv = self.create_service(Speaker, 'speaker/play', self._handle)
 
         # Latched (transient_local) so late subscribers immediately receive the
-        # last known status.
+        # last known status, and reliable so the heartbeat stream is lossless.
         status_qos = QoSProfile(
             depth=1,
             reliability=QoSReliabilityPolicy.RELIABLE,
@@ -64,6 +69,22 @@ class SpeakerServiceNode(Node):
         )
         self._status_pub = self.create_publisher(
             SpeakerStatus, 'speaker/status', status_qos)
+
+        # Current status, updated on change and republished by the heartbeat.
+        # Guarded by _status_lock because the worker thread writes it while the
+        # executor thread fires the heartbeat timer.
+        self._status_lock = threading.Lock()
+        self._cur_is_playing = False
+        self._cur_state = 'idle'
+        self._cur_mode_name = ''
+        self._cur_req = None
+        self._status_timer = None
+
+        # Periodic heartbeat so the topic streams continuously (not only on
+        # state changes). status_rate <= 0 disables it.
+        self.declare_parameter('status_rate', DEFAULT_STATUS_RATE)
+        self._status_rate = float(self.get_parameter('status_rate').value)
+        self._set_status_period(self._status_rate)
 
         self._stop_event = threading.Event()
         self._tones = ToneBank()
@@ -74,10 +95,12 @@ class SpeakerServiceNode(Node):
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
 
-        self._publish_status(is_playing=False, state='idle')
+        self._set_status(is_playing=False, state='idle')
+        rate_txt = f'{self._status_rate:g} Hz' if self._status_rate > 0 else 'on-change'
         self._logger.info(
             "Speaker service ready: /speaker/play "
-            "(type ros2_speaker_service/srv/Speaker); status on /speaker/status")
+            "(type ros2_speaker_service/srv/Speaker); status on /speaker/status "
+            f"({rate_txt})")
 
     # --------------------------------------------------------------- worker
     def _worker_loop(self):
@@ -89,16 +112,16 @@ class SpeakerServiceNode(Node):
             self._stop_event.clear()
             if cmd is _STOP_SENTINEL:
                 self._player.kill_current()
-                self._publish_status(is_playing=False, state='stopped')
+                self._set_status(is_playing=False, state='stopped')
                 continue
             mode_name = _MODE_NAMES.get(cmd.mode, 'UNKNOWN')
-            self._publish_status(
+            self._set_status(
                 is_playing=True, state='playing', mode_name=mode_name, req=cmd)
             try:
                 self._dispatch(cmd)
             except Exception as exc:  # noqa: BLE001  keep the worker alive
                 self._logger.error(f'Playback error: {exc}')
-            self._publish_status(is_playing=False, state='idle')
+            self._set_status(is_playing=False, state='idle')
 
     def _dispatch(self, req):
         mode = req.mode
@@ -184,32 +207,56 @@ class SpeakerServiceNode(Node):
                 break
 
     # --------------------------------------------------------------- status
+    def _set_status_period(self, rate_hz):
+        """Create/cancel the heartbeat timer. rate_hz <= 0 disables it."""
+        if self._status_timer is not None:
+            self._status_timer.cancel()
+            self._status_timer = None
+        if rate_hz > 0.0:
+            self._status_timer = self.create_timer(1.0 / rate_hz, self._emit_status)
+
+    def _set_status(self, is_playing, state, mode_name='', req=None):
+        """Record a status change and publish it immediately."""
+        with self._status_lock:
+            self._cur_is_playing = is_playing
+            self._cur_state = state
+            self._cur_mode_name = mode_name
+            self._cur_req = req
+            self._emit_status_locked()
+
+    def _emit_status(self):
+        """Heartbeat callback: republish the current status with a fresh stamp."""
+        with self._status_lock:
+            self._emit_status_locked()
+
+    def _emit_status_locked(self):
+        """Build and publish a SpeakerStatus from the current fields (caller holds lock)."""
+        msg = SpeakerStatus()
+        msg.header.stamp = self._clock.now().to_msg()
+        msg.is_playing = self._cur_is_playing
+        msg.state = self._cur_state
+        msg.mode = self._cur_mode_name
+        req = self._cur_req
+        if req is not None:
+            msg.text = req.text or ''
+            msg.volume = int(req.volume)
+            msg.repeat = int(req.repeat)
+            msg.pause_time = float(req.pause_time)
+            msg.summary = self._summarize(self._cur_mode_name, req)
+        else:
+            msg.text = ''
+            msg.volume = 0
+            msg.repeat = 0
+            msg.pause_time = 0.0
+            msg.summary = self._cur_state
+        self._status_pub.publish(msg)
+
     def _summarize(self, mode_name, req):
         if mode_name == 'VOICE':
             return f'VOICE "{req.text}" @ {req.volume}%'
         if mode_name == 'CONTINUOUS':
             return f'CONTINUOUS @ {req.volume}%'
         return f'{mode_name} x{req.repeat} @ {req.volume}%'
-
-    def _publish_status(self, is_playing, state, mode_name='', req=None):
-        msg = SpeakerStatus()
-        msg.header.stamp = self._clock.now().to_msg()
-        msg.is_playing = is_playing
-        msg.state = state
-        msg.mode = mode_name
-        if req is not None:
-            msg.text = req.text or ''
-            msg.volume = int(req.volume)
-            msg.repeat = int(req.repeat)
-            msg.pause_time = float(req.pause_time)
-            msg.summary = self._summarize(mode_name, req)
-        else:
-            msg.text = ''
-            msg.volume = 0
-            msg.repeat = 0
-            msg.pause_time = 0.0
-            msg.summary = state
-        self._status_pub.publish(msg)
 
     # ------------------------------------------------------------- shutdown
     def shutdown_worker(self):

@@ -69,8 +69,15 @@ workspaces:
     #   - install/setup.bash
     # ros_domain_id: 0 # Optional: set ROS_DOMAIN_ID to isolate DDS traffic for this workspace
     services:
-      # Example of a service that:
-      #  - is guarded by explicit_stop: not auto-stopped/removed, and only reinstalled/restarted on config change
+      - unit_name: ros2-foxglove-bridge.service
+        description: ROS2 Foxglove Bridge
+        explicit_stop: true # Optional: default false. Guards a long-running service. It is excluded from default
+                            # `make stop`/`disable`, `uninstall`, and `update`'s stop-previous. During `apply`/`update`
+                            # it is LEFT RUNNING unless its config changed — then you're asked to reinstall/restart it
+                            # (default yes; `-f` skips the prompt; `-a/--all` forces inclusion).
+                            # Stop/restart it on demand via `make stop-ros2-foxglove-bridge` / `make restart-...`.
+        launch_command: ros2 launch foxglove_bridge foxglove_bridge_launch.xml
+
       - unit_name: ros2-speaker.service
         description: ROS2 Speaker Service
         launch_command: ros2 launch ros2_speaker_service speaker_service.launch.py
