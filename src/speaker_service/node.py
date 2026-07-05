@@ -83,7 +83,9 @@ class SpeakerServiceNode(Node):
         # Periodic heartbeat so the topic streams continuously (not only on
         # state changes). status_rate <= 0 disables it.
         self.declare_parameter('status_rate', DEFAULT_STATUS_RATE)
-        self._status_rate = float(self.get_parameter('status_rate').value)
+        rate_value = self.get_parameter('status_rate').value
+        self._status_rate = (
+            float(rate_value) if rate_value is not None else DEFAULT_STATUS_RATE)
         self._set_status_period(self._status_rate)
 
         self._stop_event = threading.Event()
@@ -126,10 +128,21 @@ class SpeakerServiceNode(Node):
     def _dispatch(self, req):
         mode = req.mode
         volume = int(req.volume)
+        repeat = max(1, int(req.repeat))
+        pause_time = max(0.0, float(req.pause_time))
 
         if mode == Speaker.Request.VOICE:
             self._player.set_system_volume(volume)
-            self._tts.speak(req.text or '', volume)
+            text = req.text or ''
+            for i in range(repeat):
+                if self._stop_event.is_set():
+                    break
+                self._tts.speak(text, volume)
+                if self._stop_event.is_set():
+                    break
+                # Pause between repeats (skip the trailing pause after the last).
+                if i < repeat - 1 and self._interruptible_sleep(pause_time):
+                    break
             return
         if mode == Speaker.Request.STOP:
             return  # handled by the callback / sentinel
@@ -139,8 +152,6 @@ class SpeakerServiceNode(Node):
             return
 
         continuous = (mode == Speaker.Request.CONTINUOUS)
-        repeat = 1 if continuous else max(1, int(req.repeat))
-        pause_time = max(0.0, float(req.pause_time))
 
         count = 0
         while not self._stop_event.is_set():
