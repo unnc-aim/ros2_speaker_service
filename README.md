@@ -12,6 +12,7 @@ ros2_speaker_service/                 # ament_cmake ROS package
 ├── package.xml / CMakeLists.txt      # build: rosidl srv + ament_cmake_python
 ├── pyproject.toml                    # Python project metadata + deps (pyttsx3)
 ├── srv/Speaker.srv                   # custom service interface
+├── msg/SpeakerStatus.msg             # latched status topic message
 ├── src/main.py                       # entry-point script (rclpy init/spin/shutdown)
 └── src/speaker_service/              # the node (importable Python module)
     ├── __init__.py
@@ -43,6 +44,28 @@ Response: `bool success`, `string message`.
 Ring durations: SHORT 0.2 s, MEDIUM 0.5 s, LONG 1.5 s. The service is
 **non-blocking** — it returns immediately and plays in the background, so a STOP
 can interrupt a CONTINUOUS ring at any time.
+
+## Status topic
+
+The node publishes a **latched** topic describing what it's doing right now, so
+any subscriber can tell whether sound is playing and what it is.
+
+- **Topic:** `/speaker/status`
+- **Type:** `ros2_speaker_service/msg/SpeakerStatus`
+- **QoS:** RELIABLE / TRANSIENT_LOCAL — late subscribers receive the last value immediately
+
+| Field | Meaning |
+|-------|---------|
+| `is_playing` | `true` while sound is actively being produced |
+| `state` | `idle` \| `playing` \| `stopped` |
+| `mode` | mode name (`BEEP`/`SHORT`/`MEDIUM`/`LONG`/`CONTINUOUS`/`VOICE`/`STOP`); empty when idle |
+| `text` | spoken text (VOICE), else empty |
+| `volume` / `repeat` / `pause_time` | the current/last command's parameters |
+| `summary` | one-line description, e.g. `LONG x2 @ 100%` or `VOICE "hello" @ 80%` |
+
+```bash
+ros2 topic echo /speaker/status       # watch state changes live
+```
 
 ## Prerequisites (one-time)
 

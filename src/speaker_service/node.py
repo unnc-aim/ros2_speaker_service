@@ -1,11 +1,17 @@
-"""The speaker service ROS node: service callback + background playback worker."""
+"""The speaker service ROS node: service callback + background playback worker.
+
+Publishes a latched /speaker/status topic (ros2_speaker_service/msg/SpeakerStatus)
+that reports whether sound is currently playing and what is being played.
+"""
 
 import queue
 import threading
 
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
 
+from ros2_speaker_service.msg import SpeakerStatus
 from ros2_speaker_service.srv import Speaker
 
 from .audio import ToneBank
@@ -37,12 +43,27 @@ _PLAY_MODES = set(_MODE_KEYS) | {Speaker.Request.VOICE}
 
 
 class SpeakerServiceNode(Node):
-    """Advertises ``/speaker/play`` and plays sound on a background worker thread."""
+    """Advertises /speaker/play and plays sound on a background worker thread.
+
+    Also publishes a latched /speaker/status topic so subscribers can read the
+    current state (playing vs idle) and what is being played.
+    """
 
     def __init__(self):
         super().__init__('speaker_service_node')
         self._logger = self.get_logger()
+        self._clock = self.get_clock()
         self._srv = self.create_service(Speaker, 'speaker/play', self._handle)
+
+        # Latched (transient_local) so late subscribers immediately receive the
+        # last known status.
+        status_qos = QoSProfile(
+            depth=1,
+            reliability=QoSReliabilityPolicy.RELIABLE,
+            durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
+        )
+        self._status_pub = self.create_publisher(
+            SpeakerStatus, 'speaker/status', status_qos)
 
         self._stop_event = threading.Event()
         self._tones = ToneBank()
@@ -53,9 +74,10 @@ class SpeakerServiceNode(Node):
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
 
+        self._publish_status(is_playing=False, state='idle')
         self._logger.info(
             "Speaker service ready: /speaker/play "
-            "(type ros2_speaker_service/srv/Speaker)")
+            "(type ros2_speaker_service/srv/Speaker); status on /speaker/status")
 
     # --------------------------------------------------------------- worker
     def _worker_loop(self):
@@ -67,11 +89,16 @@ class SpeakerServiceNode(Node):
             self._stop_event.clear()
             if cmd is _STOP_SENTINEL:
                 self._player.kill_current()
+                self._publish_status(is_playing=False, state='stopped')
                 continue
+            mode_name = _MODE_NAMES.get(cmd.mode, 'UNKNOWN')
+            self._publish_status(
+                is_playing=True, state='playing', mode_name=mode_name, req=cmd)
             try:
                 self._dispatch(cmd)
             except Exception as exc:  # noqa: BLE001  keep the worker alive
                 self._logger.error(f'Playback error: {exc}')
+            self._publish_status(is_playing=False, state='idle')
 
     def _dispatch(self, req):
         mode = req.mode
@@ -155,6 +182,34 @@ class SpeakerServiceNode(Node):
                 self._cmd_q.get_nowait()
             except queue.Empty:
                 break
+
+    # --------------------------------------------------------------- status
+    def _summarize(self, mode_name, req):
+        if mode_name == 'VOICE':
+            return f'VOICE "{req.text}" @ {req.volume}%'
+        if mode_name == 'CONTINUOUS':
+            return f'CONTINUOUS @ {req.volume}%'
+        return f'{mode_name} x{req.repeat} @ {req.volume}%'
+
+    def _publish_status(self, is_playing, state, mode_name='', req=None):
+        msg = SpeakerStatus()
+        msg.header.stamp = self._clock.now().to_msg()
+        msg.is_playing = is_playing
+        msg.state = state
+        msg.mode = mode_name
+        if req is not None:
+            msg.text = req.text or ''
+            msg.volume = int(req.volume)
+            msg.repeat = int(req.repeat)
+            msg.pause_time = float(req.pause_time)
+            msg.summary = self._summarize(mode_name, req)
+        else:
+            msg.text = ''
+            msg.volume = 0
+            msg.repeat = 0
+            msg.pause_time = 0.0
+            msg.summary = state
+        self._status_pub.publish(msg)
 
     # ------------------------------------------------------------- shutdown
     def shutdown_worker(self):

@@ -1,0 +1,22 @@
+{
+    // Use the system Python 3.10 (the same interpreter ROS Humble uses).
+    "python.defaultInterpreterPath": "/usr/bin/python3",
+
+    // Make Pylance resolve ROS, generated interfaces, the local package, and
+    // user-installed pip packages (so imports stop showing "could not be resolved").
+    "python.analysis.extraPaths": [
+        // ROS 2 Humble core Python packages (rclpy, std_msgs stubs, ...).
+        "/opt/ros/humble/lib/python3.10/site-packages",
+        "/opt/ros/humble/local/lib/python3.10/dist-packages",
+        // Generated srv/msg stubs + installed speaker_service module (after `colcon build`).
+        "${workspaceFolder}/install/ros2_speaker_service/local/lib/python3.10/dist-packages",
+        "${workspaceFolder}/install/ros2_speaker_service/lib/python3.10/site-packages",
+        // The source package so editor-time `from speaker_service.node import ...` resolves.
+        "${workspaceFolder}/src",
+        // User-installed pip packages (pyttsx3 lives here via `pip install --user`).
+        "${userHome}/.local/lib/python3.10/site-packages"
+    ],
+
+    // We rely on the sourced ROS environment in terminals, not a virtualenv.
+    "python.terminal.activateEnvironment": false
+}
