@@ -80,6 +80,15 @@ class SpeakerServiceNode(Node):
         self._cur_req = None
         self._status_timer = None
 
+        # Dedup of in-flight commands. A caller stuck in a tight retry loop
+        # (e.g. an "RC signal lost" handler) can fire /speaker/play thousands
+        # of times per second with identical content. Without collapsing those,
+        # each call preempts and restarts playback so nothing ever finishes and
+        # the single-threaded executor starves every other request. Guarded by
+        # _active_lock because the worker clears it while the callback reads it.
+        self._active_lock = threading.Lock()
+        self._active_key = None  # req key currently being played by the worker
+
         # Periodic heartbeat so the topic streams continuously (not only on
         # state changes). status_rate <= 0 disables it.
         self.declare_parameter('status_rate', DEFAULT_STATUS_RATE)
@@ -119,10 +128,14 @@ class SpeakerServiceNode(Node):
             mode_name = _MODE_NAMES.get(cmd.mode, 'UNKNOWN')
             self._set_status(
                 is_playing=True, state='playing', mode_name=mode_name, req=cmd)
+            with self._active_lock:
+                self._active_key = self._req_key(cmd)
             try:
                 self._dispatch(cmd)
             except Exception as exc:  # noqa: BLE001  keep the worker alive
                 self._logger.error(f'Playback error: {exc}')
+            with self._active_lock:
+                self._active_key = None
             self._set_status(is_playing=False, state='idle')
 
     def _dispatch(self, req):
@@ -174,6 +187,11 @@ class SpeakerServiceNode(Node):
         return self._stop_event.wait(timeout=seconds)
 
     # ------------------------------------------------------- service callback
+    def _req_key(self, req):
+        """Identity key for dedup: requests with the same key sound identical."""
+        return (int(req.mode), str(req.text or ''), int(req.volume),
+                int(req.repeat), float(req.pause_time))
+
     def _handle(self, request, response):
         mode = request.mode
 
@@ -182,6 +200,8 @@ class SpeakerServiceNode(Node):
             self._drain_queue()
             self._player.kill_current()
             self._cmd_q.put(_STOP_SENTINEL)
+            with self._active_lock:
+                self._active_key = None
             response.success = True
             response.message = 'stopped'
             self._logger.info('STOP requested.')
@@ -195,6 +215,18 @@ class SpeakerServiceNode(Node):
             response.success = False
             response.message = 'VOICE mode requires non-empty text'
             return response
+
+        # Collapse duplicate in-flight commands: if the worker is already
+        # playing this exact request, acknowledge and drop the redundant call
+        # instead of preempting and restarting playback. This is what keeps a
+        # misbehaving caller's retry flood from starving the service.
+        req_key = self._req_key(request)
+        with self._active_lock:
+            if self._active_key is not None and self._active_key == req_key:
+                response.success = True
+                response.message = f'already playing {_MODE_NAMES[mode]}'
+                return response
+            self._active_key = req_key
 
         # Preempt anything currently playing, then enqueue the new command.
         self._stop_event.set()

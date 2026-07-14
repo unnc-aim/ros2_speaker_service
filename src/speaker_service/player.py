@@ -24,12 +24,18 @@ class Player:
         self._pactl = shutil.which('pactl')
         self._proc_lock = threading.Lock()
         self._current_proc = None
+        self._last_volume = None  # last applied sink volume, to skip no-op pactl calls
 
     def set_system_volume(self, volume):
         """Raise/lower the default output sink to ``volume`` percent (best-effort)."""
         if not self._pactl:
             return
         vol = max(0, min(int(volume), MAX_VOLUME))
+        # Skip the subprocess spawn when the volume is unchanged. Under a burst
+        # of identical requests this avoids forking pactl hundreds of times/sec.
+        if vol == self._last_volume:
+            return
+        self._last_volume = vol
         try:
             subprocess.run(
                 ['pactl', 'set-sink-volume', '@DEFAULT_SINK@', f'{vol}%'],
